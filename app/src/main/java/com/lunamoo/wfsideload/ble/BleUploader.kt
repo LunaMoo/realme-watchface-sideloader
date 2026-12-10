@@ -225,5 +225,23 @@ class BleUploader(
             (if (names.isEmpty()) "(no names parsed)" else names.joinToString("\n") { " • $it" })
     }
 
+    /**
+     * Delete a face by filename — v3 0x08 with operate=3 (per VeryFit research:
+     * operate 0=query, 1=switch, 3=delete/size-change). Gated on a func-table bit,
+     * so the watch may silently ignore it. Pass the exact name from listFaces().
+     */
+    suspend fun deleteFace(name: String): String {
+        nseq += 1
+        val nameField = name.toByteArray(Charsets.US_ASCII).copyOf(Proto.APPLY_NAME_FIELD)
+        val payload = byteArrayOf(0x03) + nameField       // operate = 3 (delete)
+        write(V3Frame.encode(Proto.CMD_APPLY_WATCHFACE, nseq, payload))
+        val reply = try { waitAck(byteArrayOf(Proto.V3_PREFIX.toByte()), 6000) }
+            catch (e: Exception) { return "No reply to delete (watch may not support it / wrong name)" }
+        val body = if (reply.size >= 14) reply.copyOfRange(12, reply.size - 2) else ByteArray(0)
+        val okByte = if (body.size > 1) body[1].toInt() and 0xFF else -1
+        return "Delete '$name' reply: ${body.joinToString(" ") { "%02x".format(it) }}" +
+            (if (okByte == 0) "  (operate echo 0 — likely OK, re-list to confirm)" else "  (re-list to confirm)")
+    }
+
     fun close() { try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {} }
 }

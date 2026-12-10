@@ -67,8 +67,31 @@ class MainActivity : AppCompatActivity() {
 
         b.btnScan.setOnClickListener { ensurePermsThenScan() }
         b.btnList.setOnClickListener { doList() }
+        b.btnDelete.setOnClickListener { doDelete() }
         b.btnPick.setOnClickListener { pickFile.launch(arrayOf("*/*")) }
         b.btnUpload.setOnClickListener { doUpload() }
+    }
+
+    private fun doDelete() {
+        val key = b.spDevices.selectedItem as? String ?: run { log("Pick a device first."); return }
+        val device = found[key] ?: return
+        val name = b.etDeleteName.text.toString().trim()
+        if (name.isEmpty()) { log("Type the face name to delete (see List)."); return }
+        log("--- Deleting '$name' ---")
+        lifecycleScope.launch {
+            val up = BleUploader(this@MainActivity, device, { m -> runOnUiThread { log(m) } }, {})
+            try {
+                withContext(Dispatchers.IO) {
+                    up.connect()
+                    val r = up.deleteFace(name); runOnUiThread { log(r) }
+                    val s = up.listFaces(); runOnUiThread { log(s) }
+                }
+            } catch (e: Exception) {
+                log("DELETE ERROR: ${e.message}")
+            } finally {
+                withContext(Dispatchers.IO) { up.close() }
+            }
+        }
     }
 
     private fun doList() {
