@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.lunamoo.wfsideload.ble.BleUploader
 import com.lunamoo.wfsideload.ble.ChecksumKind
+import com.lunamoo.wfsideload.ble.IwfPacker
 import com.lunamoo.wfsideload.databinding.ActivityMainBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
