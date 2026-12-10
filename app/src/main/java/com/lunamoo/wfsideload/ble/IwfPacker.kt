@@ -49,7 +49,7 @@ object IwfPacker {
         val order = deriveOrder(tree, iwf, fontNames)
         val members = ArrayList<Pair<String, ByteArray>>()
         for (name in order) {
-            val (png, blob) = memberFiles(name, fontNames)
+            val (png, blob) = memberFiles(name, fontNames, tree)
             val bytes = encodeMember(name, png, blob, tree, log) ?: continue
             members.add(name to bytes)
         }
@@ -81,15 +81,19 @@ object IwfPacker {
         return names
     }
 
-    private fun memberFiles(name: String, fonts: List<String>): Pair<String, String> {
+    private fun memberFiles(name: String, fonts: List<String>, tree: Map<String, ByteArray>): Pair<String, String> {
+        // A member that exists as a top-level file (e.g. header-declared preview_24bit.png /
+        // bkground) is taken as-is, even if a font name happens to be a prefix of it. Without
+        // this, a stray font named "preview" would misroute preview_24bit.png into preview/.
+        val pngTop = if (name.endsWith(".png")) name else "$name.png"
+        if (tree.containsKey(name) || tree.containsKey(pngTop)) return pngTop to name
         var best: String? = null
         for (font in fonts) if (name.startsWith("$font" + "_") && (best == null || font.length > best!!.length)) best = font
         if (best != null) {
             val rest = name.substring(best!!.length + 1)
             return "$best/$rest.png" to "$best/$rest"
         }
-        val png = if (name.endsWith(".png")) name else "$name.png"
-        return png to name
+        return pngTop to name
     }
 
     /** Returns member bytes, or null if the source file is missing (skipped). */
