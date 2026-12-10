@@ -34,14 +34,12 @@
             android:layout_marginTop="4dp"
             android:orientation="horizontal">
 
-            <EditText
-                android:id="@+id/etDeleteName"
+            <Spinner
+                android:id="@+id/spFaces"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="face name to delete (from list)"
-                android:inputType="text"
-                android:maxLines="1" />
+                android:layout_gravity="center_vertical"
+                android:layout_weight="1" />
 
             <Button
                 android:id="@+id/btnDelete"

@@ -65,6 +65,7 @@ class MainActivity : AppCompatActivity() {
             ChecksumKind.values().map { it.label }
         )
 
+        showFaces(emptyList())
         b.btnScan.setOnClickListener { ensurePermsThenScan() }
         b.btnList.setOnClickListener { doList() }
         b.btnDelete.setOnClickListener { doDelete() }
@@ -72,11 +73,21 @@ class MainActivity : AppCompatActivity() {
         b.btnUpload.setOnClickListener { doUpload() }
     }
 
+    private var faceNames: List<String> = emptyList()
+
+    private fun showFaces(names: List<String>) {
+        faceNames = names
+        b.spFaces.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item,
+            if (names.isEmpty()) listOf("(tap List to load)") else names
+        )
+    }
+
     private fun doDelete() {
         val key = b.spDevices.selectedItem as? String ?: run { log("Pick a device first."); return }
         val device = found[key] ?: return
-        val name = b.etDeleteName.text.toString().trim()
-        if (name.isEmpty()) { log("Type the face name to delete (see List)."); return }
+        val name = (b.spFaces.selectedItem as? String)?.trim()
+        if (name.isNullOrEmpty() || faceNames.isEmpty()) { log("Tap 'List faces' first, then pick one."); return }
         log("--- Deleting '$name' ---")
         lifecycleScope.launch {
             val up = BleUploader(this@MainActivity, device, { m -> runOnUiThread { log(m) } }, {})
@@ -84,7 +95,8 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.IO) {
                     up.connect()
                     val r = up.deleteFace(name); runOnUiThread { log(r) }
-                    val s = up.listFaces(); runOnUiThread { log(s) }
+                    val names = up.listFaceNames()
+                    runOnUiThread { log("Faces now: slots used=${names.size}/10"); showFaces(names) }
                 }
             } catch (e: Exception) {
                 log("DELETE ERROR: ${e.message}")
@@ -101,7 +113,15 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val up = BleUploader(this@MainActivity, device, { m -> runOnUiThread { log(m) } }, {})
             try {
-                withContext(Dispatchers.IO) { up.connect(); val s = up.listFaces(); runOnUiThread { log(s) } }
+                withContext(Dispatchers.IO) {
+                    up.connect()
+                    val names = up.listFaceNames()
+                    runOnUiThread {
+                        log("Faces on watch: slots used=${names.size}/10\n" +
+                            (if (names.isEmpty()) "(no names parsed)" else names.joinToString("\n") { " • $it" }))
+                        showFaces(names)
+                    }
+                }
             } catch (e: Exception) {
                 log("LIST ERROR: ${e.message}")
             } finally {

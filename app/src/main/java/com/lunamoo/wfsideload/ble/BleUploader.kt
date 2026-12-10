@@ -205,14 +205,13 @@ class BleUploader(
         log("Applied: $applyName  ✅")
     }
 
-    /** v3 0x06 GET_DIAL_LIST — returns a human-readable summary of the watch's face slots. */
-    suspend fun listFaces(): String {
+    /** v3 0x06 GET_DIAL_LIST — returns the parsed face filenames currently on the watch. */
+    suspend fun listFaceNames(): List<String> {
         nseq += 1
         write(V3Frame.encode(0x0006, nseq, ByteArray(0)))
         val reply = waitAck(byteArrayOf(Proto.V3_PREFIX.toByte()), 8000)
-        if (reply.size < 14) return "List: short reply (${reply.size}B)"
+        if (reply.size < 14) return emptyList()
         val payload = reply.copyOfRange(12, reply.size - 2)
-        val count = if (payload.size > 1) payload[1].toInt() and 0xFF else -1
         val names = ArrayList<String>()
         val sb = StringBuilder()
         for (b in payload) {
@@ -221,26 +220,32 @@ class BleUploader(
             else { if (sb.length >= 3) names.add(sb.toString()); sb.setLength(0) }
         }
         if (sb.length >= 3) names.add(sb.toString())
-        return "Faces on watch: count=$count, slots used=${names.size}/10\n" +
+        return names
+    }
+
+    /** v3 0x06 GET_DIAL_LIST — human-readable summary of the watch's face slots. */
+    suspend fun listFaces(): String {
+        val names = listFaceNames()
+        return "Faces on watch: slots used=${names.size}/10\n" +
             (if (names.isEmpty()) "(no names parsed)" else names.joinToString("\n") { " • $it" })
     }
 
     /**
-     * Delete a face by filename — v3 0x08 with operate=3 (per VeryFit research:
-     * operate 0=query, 1=switch, 3=delete/size-change). Gated on a func-table bit,
-     * so the watch may silently ignore it. Pass the exact name from listFaces().
+     * Delete a face by filename — v3 0x08 with operate=2 (confirmed from a realme
+     * Link capture: operate 0=query, 1=switch, 2=delete). Watch replies
+     * err_code=0 + operate echo 2 + the filename. Pass the exact name from listFaces().
      */
     suspend fun deleteFace(name: String): String {
         nseq += 1
         val nameField = name.toByteArray(Charsets.US_ASCII).copyOf(Proto.APPLY_NAME_FIELD)
-        val payload = byteArrayOf(0x03) + nameField       // operate = 3 (delete)
+        val payload = byteArrayOf(0x02) + nameField       // operate = 2 (delete)
         write(V3Frame.encode(Proto.CMD_APPLY_WATCHFACE, nseq, payload))
         val reply = try { waitAck(byteArrayOf(Proto.V3_PREFIX.toByte()), 6000) }
             catch (e: Exception) { return "No reply to delete (watch may not support it / wrong name)" }
         val body = if (reply.size >= 14) reply.copyOfRange(12, reply.size - 2) else ByteArray(0)
-        val okByte = if (body.size > 1) body[1].toInt() and 0xFF else -1
+        val errCode = if (body.isNotEmpty()) body[0].toInt() and 0xFF else -1   // 0 = success
         return "Delete '$name' reply: ${body.joinToString(" ") { "%02x".format(it) }}" +
-            (if (okByte == 0) "  (operate echo 0 — likely OK, re-list to confirm)" else "  (re-list to confirm)")
+            (if (errCode == 0) "  (err_code 0 — OK, re-listing)" else "  (err_code $errCode)")
     }
 
     fun close() { try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {} }
