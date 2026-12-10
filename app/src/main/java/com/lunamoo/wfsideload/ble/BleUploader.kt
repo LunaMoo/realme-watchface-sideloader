@@ -7,8 +7,12 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothDevice
 import android.content.Context
+import android.bluetooth.BluetoothDevice.TRANSPORT_LE
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -54,10 +58,29 @@ class BleUploader(
     }
 
     suspend fun connect() {
-        connectD = CompletableDeferred()
-        gatt = device.connectGatt(context, false, cb)
-        withTimeout(15000) { connectD!!.await() }
+        // status=133 is a generic Android GATT failure. Mitigations: connect on the
+        // main thread, force TRANSPORT_LE, retry, and fall back to autoConnect=true.
+        var attempt = 0
+        while (true) {
+            attempt++
+            connectD = CompletableDeferred()
+            val auto = attempt >= 3
+            withContext(Dispatchers.Main) {
+                gatt = device.connectGatt(context, auto, cb, TRANSPORT_LE)
+            }
+            try {
+                withTimeout(if (auto) 25000 else 12000) { connectD!!.await() }
+                break
+            } catch (e: Exception) {
+                log("Connect attempt $attempt failed (${e.message}); retrying...")
+                try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {}
+                gatt = null
+                if (attempt >= 4) throw RuntimeException("Could not connect (status 133). Toggle Bluetooth off/on, make sure realme Link is force-stopped, then retry.")
+                delay(800)
+            }
+        }
         log("Connected. Requesting MTU...")
+        delay(600)   // some devices 133 if GATT ops start too soon after connect
         mtuD = CompletableDeferred(); gatt!!.requestMtu(517)
         try { withTimeout(5000) { mtuD!!.await() } } catch (e: Exception) { log("MTU negotiation skipped") }
         log("MTU = $mtu")
