@@ -26,7 +26,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="2. Pick .iwf / .iwf.lz file" />
+            android:text="2. Pick .iwf / .iwf.lz / .zip" />
 
         <TextView
             android:id="@+id/tvFile"

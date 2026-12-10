@@ -21,7 +21,7 @@ Grab `app-debug.apk` from the latest [Release](../../releases) and install it
 ## Use
 
 1. **Scan** — grant Bluetooth permissions, pick your watch from the list.
-2. **Pick file** — choose a `.iwf` (archive) or `.iwf.lz` (packed). `.iwf` is
+2. **Pick file** — choose a `.iwf`, `.iwf.lz`, or a `.zip` of the face tree (the app packs zip/.iwf in-app). `.iwf` is
    compressed to FastLZ in-app; `.iwf.lz` is sent as-is.
 3. **Upload** — streams the face and applies it.
 

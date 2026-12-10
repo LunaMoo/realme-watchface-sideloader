@@ -124,7 +124,6 @@ class MainActivity : AppCompatActivity() {
         val device = found[key] ?: return
         val uri = pickedUri ?: run { log("Pick a file."); return }
         val checksum = ChecksumKind.values()[b.spChecksum.selectedItemPosition]
-        val base = if (pickedName.endsWith(".lz")) pickedName.dropLast(3) else pickedName
         b.btnUpload.isEnabled = false; b.progress.progress = 0
         log("--- Uploading $pickedName to $key ---")
 
@@ -133,8 +132,16 @@ class MainActivity : AppCompatActivity() {
                 { m -> runOnUiThread { log(m) } },
                 { p -> runOnUiThread { b.progress.progress = p } })
             try {
-                val bytes = withContext(Dispatchers.IO) {
+                var bytes = withContext(Dispatchers.IO) {
                     contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                }
+                var base = if (pickedName.endsWith(".lz")) pickedName.dropLast(3) else pickedName
+                if (pickedName.endsWith(".zip", ignoreCase = true)) {
+                    log("Packing tree zip -> .iwf.lz ...")
+                    val r = withContext(Dispatchers.IO) { IwfPacker.packZip(bytes) }
+                    r.log.forEach { log(it) }
+                    bytes = r.lz
+                    base = pickedName.dropLast(4) + ".iwf"   // IceGrid.zip -> IceGrid.iwf
                 }
                 withContext(Dispatchers.IO) {
                     uploader.connect()
