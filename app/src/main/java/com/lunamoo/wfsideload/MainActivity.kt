@@ -6,6 +6,7 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
@@ -77,29 +78,43 @@ class MainActivity : AppCompatActivity() {
             startScan() else reqPerms.launch(perms)
     }
 
+    private fun addDevice(d: BluetoothDevice, tag: String = "") {
+        if (found.values.any { it.address == d.address }) return
+        val name = try { d.name } catch (e: SecurityException) { null } ?: "unknown"
+        found["$name  (${d.address})$tag"] = d
+        runOnUiThread { refreshSpinner() }
+    }
+
+    private fun refreshSpinner() {
+        b.spDevices.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, found.keys.toList()
+        )
+    }
+
     private val scanCb = object : ScanCallback() {
-        override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val d = result.device
-            val name = try { d.name } catch (e: SecurityException) { null } ?: "unknown"
-            val key = "$name  (${d.address})"
-            if (found.put(key, d) == null) {
-                runOnUiThread {
-                    b.spDevices.adapter = ArrayAdapter(
-                        this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                        found.keys.toList()
-                    )
-                }
-            }
-        }
+        override fun onScanResult(callbackType: Int, result: ScanResult) { addDevice(result.device) }
     }
 
     private fun startScan() {
-        val scanner = adapter?.bluetoothLeScanner ?: run { log("Bluetooth off?"); return }
         found.clear()
-        log("Scanning 8s...")
+        // The watch is usually already paired + connected via realme Link, and a connected
+        // BLE peripheral stops advertising — so it never shows up in a scan. List bonded and
+        // currently-connected devices first; the watch is almost always among the bonded ones.
+        try {
+            adapter?.bondedDevices?.forEach { addDevice(it, "  [paired]") }
+            val mgr = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+            mgr.getConnectedDevices(BluetoothProfile.GATT).forEach { addDevice(it, "  [connected]") }
+        } catch (e: SecurityException) {
+            log("Grant Bluetooth permission to list paired devices.")
+        }
+        refreshSpinner()
+        val scanner = adapter?.bluetoothLeScanner
+        if (scanner == null) { log("Bluetooth off? Showing paired devices only."); return }
+        log("Paired/connected listed (${found.size}). Scanning 8s for more...")
         scanner.startScan(scanCb)
         Handler(Looper.getMainLooper()).postDelayed({
-            scanner.stopScan(scanCb); log("Scan done: ${found.size} device(s).")
+            try { scanner.stopScan(scanCb) } catch (_: Exception) {}
+            log("Scan done: ${found.size} device(s). Pick the one tagged [paired].")
         }, 8000)
     }
 
