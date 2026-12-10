@@ -175,12 +175,16 @@ class BleUploader(
         log("SET_BATCH_SIZE=$batch ok. Streaming...")
 
         val chunk = maxOf(20, mtu - 6)          // ATT(3) + D1 header(3)
-        var off = 0
+        var off = 0; var inBatch = 0
         while (off < lz.size) {
             val n = minOf(chunk, lz.size - off)
-            write(D1.dataPacket(lz, off, n))     // write-with-response = flow control
-            off += n
+            write(D1.dataPacket(lz, off, n), noResponse = true)  // local-flush paced = fast
+            off += n; inBatch++
             onProgress((off * 100 / lz.size))
+            if (inBatch >= batch) {               // flow control: let the watch drain its RX buffer
+                inBatch = 0
+                try { waitAck(ByteArray(0), 700) } catch (_: Exception) {}  // batch progress; continue if absent
+            }
         }
         log("All ${lz.size} bytes sent.")
 
@@ -199,6 +203,26 @@ class BleUploader(
         if (!V3Frame.ackOk(reply, Proto.CMD_APPLY_WATCHFACE))
             throw RuntimeException("APPLY_WATCHFACE rejected")
         log("Applied: $applyName  ✅")
+    }
+
+    /** v3 0x06 GET_DIAL_LIST — returns a human-readable summary of the watch's face slots. */
+    suspend fun listFaces(): String {
+        nseq += 1
+        write(V3Frame.encode(0x0006, nseq, ByteArray(0)))
+        val reply = waitAck(byteArrayOf(Proto.V3_PREFIX.toByte()), 8000)
+        if (reply.size < 14) return "List: short reply (${reply.size}B)"
+        val payload = reply.copyOfRange(12, reply.size - 2)
+        val count = if (payload.size > 1) payload[1].toInt() and 0xFF else -1
+        val names = ArrayList<String>()
+        val sb = StringBuilder()
+        for (b in payload) {
+            val c = b.toInt() and 0xFF
+            if (c in 0x20..0x7E) sb.append(c.toChar())
+            else { if (sb.length >= 3) names.add(sb.toString()); sb.setLength(0) }
+        }
+        if (sb.length >= 3) names.add(sb.toString())
+        return "Faces on watch: count=$count, slots used=${names.size}/10\n" +
+            (if (names.isEmpty()) "(no names parsed)" else names.joinToString("\n") { " • $it" })
     }
 
     fun close() { try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {} }

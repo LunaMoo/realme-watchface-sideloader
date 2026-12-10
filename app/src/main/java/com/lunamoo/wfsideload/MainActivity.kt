@@ -66,8 +66,25 @@ class MainActivity : AppCompatActivity() {
         )
 
         b.btnScan.setOnClickListener { ensurePermsThenScan() }
+        b.btnList.setOnClickListener { doList() }
         b.btnPick.setOnClickListener { pickFile.launch(arrayOf("*/*")) }
         b.btnUpload.setOnClickListener { doUpload() }
+    }
+
+    private fun doList() {
+        val key = b.spDevices.selectedItem as? String ?: run { log("Pick a device first."); return }
+        val device = found[key] ?: return
+        log("--- Listing faces on $key ---")
+        lifecycleScope.launch {
+            val up = BleUploader(this@MainActivity, device, { m -> runOnUiThread { log(m) } }, {})
+            try {
+                withContext(Dispatchers.IO) { up.connect(); val s = up.listFaces(); runOnUiThread { log(s) } }
+            } catch (e: Exception) {
+                log("LIST ERROR: ${e.message}")
+            } finally {
+                withContext(Dispatchers.IO) { up.close() }
+            }
+        }
     }
 
     // ---- permissions + scan ----
